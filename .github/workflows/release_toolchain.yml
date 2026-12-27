@@ -179,6 +179,16 @@ jobs:
             clean verify -Papache-release,stage -DskipTests -Dgpg.skip=true
           tar -tzf "target/apache-hugegraph-toolchain-$RELEASE_VERSION.tar.gz" > /dev/null
 
+      # The source-release archive packs the whole checkout, including ignored files such as node_modules.
+      - name: Restore pristine source before upload
+        if: ${{ inputs.deploy_maven }}
+        run: |
+          test "$(git rev-parse --show-toplevel)" = "$(realpath "$GITHUB_WORKSPACE/source")"
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          git diff --exit-code --stat HEAD
+          git clean -ffdxq
+          test -z "$(git status --porcelain --ignored --untracked-files=all)"
+
       - name: Open dedicated Maven staging repository
         if: ${{ inputs.deploy_maven && inputs.make_staging_public }}
         run: |
