@@ -114,13 +114,17 @@ jobs:
           printf '%s' "$M2_SETTINGS" > "$RUNNER_TEMP/release-settings.xml"
           chmod 600 "$RUNNER_TEMP/release-settings.xml"
 
-      # Hubble's frontend-maven-plugin installs the source-pinned Node and Yarn.
-      - name: Cache Yarn downloads
-        uses: actions/cache@v6
+      # The Hubble build uses Node and pnpm from PATH; both versions are pinned by the source.
+      - name: Install Node.js
+        uses: actions/setup-node@v6
         with:
-          path: ~/.cache/yarn
-          key: ${{ runner.os }}-yarn-${{ hashFiles('source/**/yarn.lock') }}
-          restore-keys: ${{ runner.os }}-yarn-
+          node-version-file: source/hugegraph-hubble/hubble-fe/.node-version
+
+      - name: Enable the source-pinned pnpm
+        working-directory: source/hugegraph-hubble/hubble-fe
+        run: |
+          corepack enable
+          pnpm --version
 
       - name: Select SDK staging repository
         if: ${{ inputs.staging_repository != '' }}
@@ -166,12 +170,24 @@ jobs:
         with:
           gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
 
-      - name: Build without private credentials or signing
-        if: ${{ !inputs.deploy_maven }}
+      # Runs for every flag combination: same profiles as the upload, but unsigned and local.
+      # A failure here stops the job before any staging repository exists.
+      - name: Preflight build without signing or upload
         run: |
           mvn -B -ntp -s "$RUNNER_TEMP/release-settings.xml" \
             -Dmaven.repo.local="$RUNNER_TEMP/maven-repository" \
-            clean package -Pstage -DskipTests
+            clean verify -Papache-release,stage -DskipTests -Dgpg.skip=true
+          tar -tzf "target/apache-hugegraph-toolchain-$RELEASE_VERSION.tar.gz" > /dev/null
+
+      # The source-release archive packs the whole checkout, including ignored files such as node_modules.
+      - name: Restore pristine source before upload
+        if: ${{ inputs.deploy_maven }}
+        run: |
+          test "$(git rev-parse --show-toplevel)" = "$(realpath "$GITHUB_WORKSPACE/source")"
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          git diff --exit-code --stat HEAD
+          git clean -ffdxq
+          test -z "$(git status --porcelain --ignored --untracked-files=all)"
 
       - name: Open dedicated Maven staging repository
         if: ${{ inputs.deploy_maven && inputs.make_staging_public }}
