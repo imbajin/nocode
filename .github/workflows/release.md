@@ -50,6 +50,15 @@ a single 5-minute deadline for the close operation). Upload failure skips close;
 failure leaves the candidate for manual inspection, without automatic deletion. A successful Maven deployment followed by a failed SVN
 upload remains a Maven upload; check the run before retrying either operation.
 
+Each component run retains a `release-context-<component>` artifact when a
+context exists, even after failure. It contains the source SHA and, when a
+dedicated staging repository was created, its repository ID and recorded
+context. `staging_recorded_state=created` means creation was recorded, not
+that the repository is currently open. Check Nexus before deciding whether to
+retry a close or clean up. A completed close is recorded separately as
+`staging_state=closed`. The artifact contains no signing or login secrets.
+
+
 Deployment is explicitly per module (`deployAtEnd=false`). Apache parent 23's
 deploy plugin 2.8.2 can silently leave its deferred queue unflushed when build
 extensions create separate plugin realms. The CI file-repository regression
