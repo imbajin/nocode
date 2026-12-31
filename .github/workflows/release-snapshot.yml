@@ -1,0 +1,39 @@
+name: Inspect release state
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: Release version (x.y.z)
+        type: string
+        required: true
+        default: '1.8.0'
+
+permissions:
+  contents: read
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install SVN client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends subversion
+      - name: Capture public release state
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ inputs.release_version }}
+        run: |
+          python3 .github/workflows/scripts/release-snapshot.py "$RELEASE_VERSION" "$RUNNER_TEMP/release-snapshot.json" | tee "$RUNNER_TEMP/release-snapshot-summary.txt"
+          cat "$RUNNER_TEMP/release-snapshot-summary.txt" >> "$GITHUB_STEP_SUMMARY"
+      - name: Save snapshot
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-snapshot
+          path: ${{ runner.temp }}/release-snapshot.json
+          if-no-files-found: error
