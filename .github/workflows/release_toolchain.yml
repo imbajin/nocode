@@ -30,6 +30,11 @@ on:
         required: true
         type: boolean
         default: false
+      run_preflight:
+        description: Run a separate unsigned build before Maven upload
+        required: false
+        type: boolean
+        default: true
       staging_repository:
         description: Server SDK staging URL (optional)
         required: false
@@ -170,9 +175,10 @@ jobs:
         with:
           gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
 
-      # Runs for every flag combination: same profiles as the upload, but unsigned and local.
-      # A failure here stops the job before any staging repository exists.
+      # Non-Maven runs need this build for their binary. Maven runs may opt out
+      # of the extra build and rely on the clean deploy build instead.
       - name: Preflight build without signing or upload
+        if: ${{ !inputs.deploy_maven || inputs.run_preflight }}
         run: |
           mvn -B -ntp -s "$RUNNER_TEMP/release-settings.xml" \
             -Dmaven.repo.local="$RUNNER_TEMP/maven-repository" \
@@ -206,6 +212,10 @@ jobs:
           mvn -B -ntp -s "$RUNNER_TEMP/release-settings.xml" \
             -Dmaven.repo.local="$RUNNER_TEMP/maven-repository" "${deploy_options[@]}" \
             clean deploy -Papache-release,stage -DskipTests -DdeployAtEnd=false
+
+      - name: Check deployed binary distribution
+        if: ${{ inputs.deploy_maven }}
+        run: tar -tzf "target/apache-hugegraph-toolchain-$RELEASE_VERSION.tar.gz" > /dev/null
 
       - name: Close this Maven staging repository
         if: ${{ inputs.deploy_maven && inputs.make_staging_public }}

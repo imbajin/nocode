@@ -50,6 +50,13 @@ a single 5-minute deadline for the close operation). Upload failure skips close;
 failure leaves the candidate for manual inspection, without automatic deletion. A successful Maven deployment followed by a failed SVN
 upload remains a Maven upload; check the run before retrying either operation.
 
+Toolchain's `run_preflight` defaults to `true`, building once without
+signing before any Maven staging repository is opened. Set it to `false`
+on a Maven upload to skip this extra build. The clean, signed deployment still
+builds the full reactor. A build failure can then leave an empty or partially populated
+open staging repository, which must be inspected before retrying. Runs without
+Maven upload always build locally, regardless of this setting.
+
 Deployment is explicitly per module (`deployAtEnd=false`). Apache parent 23's
 deploy plugin 2.8.2 can silently leave its deferred queue unflushed when build
 extensions create separate plugin realms. The CI file-repository regression
