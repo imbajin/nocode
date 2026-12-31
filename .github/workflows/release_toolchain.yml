@@ -241,6 +241,16 @@ jobs:
             cat "$RUNNER_TEMP/release-context.txt" >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      - name: Save release context
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-context-toolchain
+          path: |
+            ${{ runner.temp }}/release-context.txt
+            ${{ runner.temp }}/maven-staging.json
+          if-no-files-found: ignore
+
       - name: Remove personal Maven settings
         if: ${{ always() }}
         working-directory: ${{ github.workspace }}

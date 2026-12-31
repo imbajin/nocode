@@ -42,9 +42,12 @@ class StagingTests(unittest.TestCase):
         nexus = Mock()
         nexus.request.side_effect = [[{"id": "abc123", "name": "org.apache.hugegraph"}], {"stagedRepositoryId": "orgapachehugegraph-1160"}]
         environment = Path(self.directory.name) / "environment"
+        (self.record.parent / "release-context.txt").write_text("source_sha=fixture\n")
         with patch.dict(os.environ, {"GITHUB_ENV": str(environment)}):
             staging.start(nexus, self.record)
         self.assertEqual(json.loads(self.record.read_text()), self.context)
+        self.assertEqual((self.record.parent / "release-context.txt").read_text(),
+                         "source_sha=fixture\nstaging_repository=orgapachehugegraph-1160\nstaging_recorded_state=created\n")
         self.assertEqual(environment.read_text(), "MAVEN_DEPLOY_URL=https://repository.apache.org/service/local/staging/deployByRepositoryId/orgapachehugegraph-1160\n")
         self.assertEqual(nexus.request.call_args_list[1].args[0], "/staging/profiles/abc123/start")
 
