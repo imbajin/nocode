@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/release-vermeer.yml'
       - '.github/workflows/scripts/vermeer-build.sh'
+      - '.github/workflows/scripts/vermeer-svn.sh'
   workflow_dispatch:
     inputs:
       computer_sha512:
@@ -20,7 +21,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-vermeer-1.8.0-${{ github.event_name }}
+  group: release-vermeer-1.8.0-${{ github.event.pull_request.number || github.event_name }}
   cancel-in-progress: false
 
 env:
@@ -58,7 +59,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: apache/hugegraph-computer
-          ref: a978f41659a9269020da3f91900a28decaead4bd
+          ref: 22a62619a77cb27fc0b2152dfcf3732a78508f06
           path: fixture
           persist-credentials: false
       - name: Rehearse the exported tree without signing or uploading
@@ -106,8 +107,21 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
-  publish:
+  verify-digests:
     needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Confirm both native runner outputs reached the same run
+        env:
+          AMD64: ${{ needs.build.outputs.amd64 }}
+          ARM64: ${{ needs.build.outputs.arm64 }}
+        run: |
+          [[ $AMD64 =~ ^[0-9a-f]{128}$ && $ARM64 =~ ^[0-9a-f]{128}$ && $AMD64 != "$ARM64" ]]
+          echo "Received distinct SHA-512 digests for amd64 and arm64"
+
+  publish:
+    needs: [build, verify-digests]
     if: github.event_name == 'workflow_dispatch' && inputs.deploy_svn && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 15
