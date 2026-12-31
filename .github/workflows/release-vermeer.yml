@@ -1,6 +1,10 @@
 name: Release Vermeer(HG)
 
 on:
+  pull_request:
+    paths:
+      - '.github/workflows/release-vermeer.yml'
+      - '.github/workflows/scripts/vermeer-build.sh'
   workflow_dispatch:
     inputs:
       computer_sha512:
@@ -16,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-vermeer-1.8.0
+  group: release-vermeer-1.8.0-${{ github.event_name }}
   cancel-in-progress: false
 
 env:
@@ -46,7 +50,21 @@ jobs:
           path: doc
           sparse-checkout: dist
           persist-credentials: false
+      - name: Check out the Computer packaging fixture for unsigned PR checks
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: apache/hugegraph-computer
+          ref: 232713781a16b2cc95e3d643d1a9f1f1b2b5b7c4
+          path: fixture
+          persist-credentials: false
+      - name: Rehearse the exported tree without signing or uploading
+        if: github.event_name == 'pull_request'
+        run: |
+          mkdir -p source/apache-hugegraph-computer-1.8.0-src
+          git -C fixture archive HEAD | tar -x -C source/apache-hugegraph-computer-1.8.0-src
       - name: Verify signed Computer source before executing it
+        if: github.event_name == 'workflow_dispatch'
         shell: bash
         run: |
           [[ $COMPUTER_SHA512 =~ ^[0-9a-f]{128}$ ]]
@@ -70,7 +88,8 @@ jobs:
         env:
           GOTOOLCHAIN: local
         run: bash .github/workflows/scripts/vermeer-build.sh ${{ matrix.arch }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - if: github.event_name == 'workflow_dispatch' && inputs.deploy_svn && github.ref == 'refs/heads/master'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: vermeer-${{ matrix.arch }}-${{ github.run_attempt }}
           path: packages/apache-hugegraph-vermeer-linux-${{ matrix.arch }}-1.8.0.tar.gz
@@ -79,7 +98,7 @@ jobs:
 
   publish:
     needs: build
-    if: inputs.deploy_svn && github.ref == 'refs/heads/master'
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy_svn && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
