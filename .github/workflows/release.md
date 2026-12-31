@@ -147,3 +147,17 @@ migration in one transaction. Never use this workflow for RC upload.
 For a release rehearsal, first run build-only. Review explicit parameters before
 credentialed uploads. Maven staging upload alone does not constitute an Apache
 release, a successful vote, or verified SVN candidates.
+
+## Inspect release state
+
+Run the read-only **Inspect release state** workflow with a release version to
+capture the four source branches, current default-branch comparison, SVN
+directory revision and entries, and publicly visible HugeGraph staging IDs. The
+workflow retains the JSON snapshot and prints a compact summary. It does not
+publish, alter branches, sign, close, drop or promote candidates.
+
+The staging listing is public and may omit open or private repositories. Use
+authenticated Nexus to inspect those separately. Branch refs are checked twice
+while collecting the snapshot, but the snapshot does not freeze the repositories
+and observations across services are not atomic. A missing SVN directory or
+failed remote query fails the snapshot rather than treating it as empty.
