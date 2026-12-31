@@ -1,4 +1,5 @@
 """Real local SVN migration checks; no publisher credentials or uploads."""
+import hashlib
 import os
 from pathlib import Path
 import subprocess
@@ -9,8 +10,8 @@ SCRIPT = Path(__file__).resolve().parents[1] / ".github/workflows/scripts/releas
 
 
 class ReleaseSvnTest(unittest.TestCase):
-    def command(self, *args, success=True):
-        result = subprocess.run(args, env=self.env, capture_output=True, text=True)
+    def command(self, *args, success=True, cwd=None):
+        result = subprocess.run(args, cwd=cwd, env=self.env, capture_output=True, text=True)
         self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
         return result.stdout
 
@@ -64,3 +65,30 @@ class ReleaseSvnTest(unittest.TestCase):
         revision = self.revision()
         self.promote(success=False)
         self.assertEqual(self.revision(), revision)
+
+    def test_vermeer_pair_is_atomic_and_add_only(self):
+        workspace = Path(self.storage.name)
+        folder = workspace / "packages"
+        folder.mkdir()
+        target = self.url + "/dev/hugegraph/1.8.0/"
+        source = workspace / "KEYS"
+        self.command("svnmucc", "-m", "Computer fixture", "put", str(source),
+                     target + "apache-hugegraph-computer-1.8.0-src.tar.gz")
+        command = ("bash", str(SCRIPT.with_name("vermeer-svn.sh")))
+        revision = int(self.revision())
+        for arch in ("amd64", "arm64"):
+            for suffix in ("", ".asc", ".sha512"):
+                file = folder / f"apache-hugegraph-vermeer-linux-{arch}-1.8.0.tar.gz{suffix}"
+                file.write_text("fixture")
+        self.env["COMPUTER_SHA512"] = "0" * 128
+        self.command(*command, cwd=workspace, success=False)
+        self.env["COMPUTER_SHA512"] = hashlib.sha512(source.read_bytes()).hexdigest()
+        file.unlink()
+        self.command(*command, cwd=workspace, success=False)
+        self.assertEqual(int(self.revision()), revision)
+        file.write_text("fixture")
+        self.command(*command, cwd=workspace)
+        self.assertEqual(self.command("svn", "ls", target).count("apache-hugegraph-vermeer-"), 6)
+        file.write_text("replacement")
+        self.command(*command, cwd=workspace, success=False)
+        self.assertEqual(int(self.revision()), revision + 1)
