@@ -89,6 +89,9 @@ def start(nexus, record):
     valid_context(context)
     record.write_text(json.dumps(context) + "\n")
     repository = context["repository"]
+    receipt = record.parent / "release-context.txt"
+    with receipt.open("a") as output:
+        output.write(f"staging_repository={repository}\nstaging_recorded_state=created\n")
     with open(os.environ["GITHUB_ENV"], "a") as output:
         output.write(f"MAVEN_DEPLOY_URL={API}/staging/deployByRepositoryId/{repository}\n")
     print(f"Created staging repository: {repository}")

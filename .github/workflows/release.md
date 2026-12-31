@@ -50,6 +50,14 @@ a single 5-minute deadline for the close operation). Upload failure skips close;
 failure leaves the candidate for manual inspection, without automatic deletion. A successful Maven deployment followed by a failed SVN
 upload remains a Maven upload; check the run before retrying either operation.
 
+Each component run retains a `release-context-<component>` artifact when a
+context exists, even after failure. It contains the source SHA and, when a
+dedicated staging repository was created, its repository ID and recorded
+context. `staging_recorded_state=created` means creation was recorded, not
+that the repository is currently open. Check Nexus before deciding whether to
+retry a close or clean up. A completed close is recorded separately as
+`staging_state=closed`. The artifact contains no signing or login secrets.
+
 Toolchain's `run_preflight` defaults to `true`, building once without
 signing before any Maven staging repository is opened. Set it to `false`
 on a Maven upload to skip this extra build. The clean, signed deployment still
@@ -145,3 +153,17 @@ migration in one transaction. Never use this workflow for RC upload.
 For a release rehearsal, first run build-only. Review explicit parameters before
 credentialed uploads. Maven staging upload alone does not constitute an Apache
 release, a successful vote, or verified SVN candidates.
+
+## Inspect release state
+
+Run the read-only **Inspect release state** workflow with a release version to
+capture the four source branches, current default-branch comparison, SVN
+directory revision and entries, and publicly visible HugeGraph staging IDs. The
+workflow retains the JSON snapshot and prints a compact summary. It does not
+publish, alter branches, sign, close, drop or promote candidates.
+
+The staging listing is public and may omit open or private repositories. Use
+authenticated Nexus to inspect those separately. Branch refs are checked twice
+while collecting the snapshot, but the snapshot does not freeze the repositories
+and observations across services are not atomic. A missing SVN directory or
+failed remote query fails the snapshot rather than treating it as empty.

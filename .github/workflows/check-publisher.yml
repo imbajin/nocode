@@ -10,6 +10,7 @@ on:
       - 'tests/test_release_svn.py'
       - 'tests/test_maven_deploy.py'
       - 'tests/test_maven_staging.py'
+      - 'tests/test_release_snapshot.py'
   push:
     branches: [master]
     paths:
@@ -19,6 +20,7 @@ on:
       - 'tests/test_release_svn.py'
       - 'tests/test_maven_deploy.py'
       - 'tests/test_maven_staging.py'
+      - 'tests/test_release_snapshot.py'
 
 permissions:
   contents: read
