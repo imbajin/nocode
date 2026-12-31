@@ -21,6 +21,11 @@ on:
         type: choice
         default: '17'
         options: ['11', '17']
+      cache_dependencies:
+        description: Reuse external Maven dependencies from this Apache source (optional)
+        required: false
+        type: boolean
+        default: false
       deploy_maven:
         description: Upload to Maven staging
         required: true
@@ -101,6 +106,32 @@ jobs:
           echo "SOURCE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
           printf 'component=%s\nsource_sha=%s\nversion=%s\n' "$COMPONENT" "$(git rev-parse HEAD)" "$RELEASE_VERSION" \
             | tee "$RUNNER_TEMP/release-context.txt"
+
+      - name: Limit cache access to the release branch tip
+        id: trusted
+        if: ${{ inputs.cache_dependencies && inputs.repository_url == 'apache/hugegraph-computer' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ inputs.repository_url }}
+        run: |
+          tip=$(gh api "repos/$REPO/git/ref/heads/release-$RELEASE_VERSION" --jq .object.sha) || exit 0
+          if [[ "$SOURCE_SHA" == "$tip" ]]; then echo 'cache=true' >> "$GITHUB_OUTPUT"; fi
+
+      - name: Cache third-party Maven dependencies
+        if: ${{ steps.trusted.outputs.cache == 'true' }}
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          key: maven-release-v2-${{ runner.os }}-${{ runner.arch }}-${{ env.COMPONENT }}-jdk${{ inputs.java_version }}-${{ hashFiles('source/**/pom.xml', 'source/.mvn/**') }}
+          path: |
+            ${{ runner.temp }}/maven-repository/**/*.jar
+            ${{ runner.temp }}/maven-repository/**/*.pom
+            ${{ runner.temp }}/maven-repository/**/_remote.repositories
+            !${{ runner.temp }}/maven-repository/org/apache/hugegraph/**
+            !${{ runner.temp }}/maven-repository/**/*-SNAPSHOT/**
+
+      - name: Require a clean HugeGraph namespace before SDK resolution
+        if: ${{ inputs.cache_dependencies }}
+        run: test ! -e "$RUNNER_TEMP/maven-repository/org/apache/hugegraph"
 
       - name: Prepare public Maven settings
         run: |

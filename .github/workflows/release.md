@@ -58,6 +58,19 @@ that the repository is currently open. Check Nexus before deciding whether to
 retry a close or clean up. A completed close is recorded separately as
 `staging_state=closed`. The artifact contains no signing or login secrets.
 
+For repeated builds of the current Apache release branch tip, `cache_dependencies=true`
+reuses Maven JARs, POMs and origin markers by component, platform, JDK and POM
+hash. It defaults to off. Unverified or other commits build without the cache. Snapshot directories and the HugeGraph namespace are
+excluded. A restored HugeGraph namespace stops the job before Maven resolution.
+The cache does not include settings, signing keys, build output or candidate
+archives. Use a cold run to diagnose dependency changes.
+
+Toolchain's `run_preflight` defaults to `true`, building once without
+signing before any Maven staging repository is opened. Set it to `false`
+on a Maven upload to skip this extra build. The clean, signed deployment still
+builds the full reactor. A build failure can then leave an empty or partially populated
+open staging repository, which must be inspected before retrying. Runs without
+Maven upload always build locally, regardless of this setting.
 
 Deployment is explicitly per module (`deployAtEnd=false`). Apache parent 23's
 deploy plugin 2.8.2 can silently leave its deferred queue unflushed when build
