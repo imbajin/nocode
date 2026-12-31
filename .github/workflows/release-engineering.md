@@ -31,28 +31,16 @@ Server (close stage) -> Toolchain (pins Server stage) -> Computer (consumes Serv
 - **Historical evidence (2026-12-30):** Public staging group vs closed repos `1171`/`1172` differed by `20`/`75`/`110` classes in `common`/`client`/`loader`, and Computer's dependency origin was unverified ([52814029242](https://github.com/hugegraph/hugegraph-doc/actions/runs/52814029242)).
 - **Proposed resumability and idempotency:** A future orchestrator could identify runs by `(component, full_sha, version, upstream_stage_ids)` and inspect existing uploads before retrying. Current workflows do not do this automatically. Record exact full SHAs and concrete staging URLs (never broad group URLs). Public Nexus listings may omit open or private staging repos, so absence from a listing does not mean none exist.
 
-## 3. Implemented PRs vs Future Proposals
-
-| Category | Item | Reference | Scope and caveat |
-| --- | --- | --- | --- |
-| Merged | Staging receipt artifact | [nocode#7](https://github.com/imbajin/nocode/pull/7) | Saves created staging repo ID as an artifact on ordinary failures. Lost start response, force cancel, or runner loss can still omit a receipt. |
-| Merged | Read-only state snapshot | [nocode#8](https://github.com/imbajin/nocode/pull/8) | Public JSON snapshot of refs, pinned SVN revision entries, and publicly visible staging IDs. Not atomic across services and may omit open/private Nexus repos. |
-| PR (implemented on branch) | Optional Toolchain preflight skip | [nocode#9](https://github.com/imbajin/nocode/pull/9) | `run_preflight=false` skips duplicate unsigned build only when `deploy_maven=true`. Default stays `true`. No-publish run [52940930535](https://github.com/imbajin/nocode/actions/runs/52940930535) (2026-12-31) passed with preflight still forced on. Signed upload with `run_preflight=false` is untested. |
-| Merged | AI 4 empty directories | [hugegraph-ai#507](https://github.com/apache/hugegraph-ai/pull/507) | Fixes empty directory entries demonstrated in AI archive checks. |
-| PR (fix for demonstrated issue) | Doc SDK validation fix | [hugegraph-doc#608](https://github.com/apache/hugegraph-doc/pull/608) | SDK validation fix PR opened after [52940408292](https://github.com/hugegraph/hugegraph-doc/actions/runs/52940408292) failed with missing loader distribution. |
-| Proposal (not implemented) | Computer staging pinning | None yet | Pin and verify both Server and Toolchain closed staging repos for Computer builds to eliminate group drift. |
-| Proposal (not implemented) | Reusable state/receipt orchestration | None yet | Consume per-component receipts automatically to skip verified steps on resume and run AI alongside the Maven critical path. |
-
-## 4. Historical Timing Evidence and Estimates
+## 3. Historical Timing Evidence and Estimates
 
 All timings below are historical observations from rehearsal logs, not SLA guarantees.
 
 - **2026-12-31 rehearsal:** Server [52933281022](https://github.com/imbajin/nocode/actions/runs/52933281022) (approximately `20m`, stage `1177`), Toolchain [52935987997](https://github.com/imbajin/nocode/actions/runs/52935987997) (approximately `19m`, preflight `9m51s`, stage `1178`), Computer [52938747040](https://github.com/imbajin/nocode/actions/runs/52938747040) (approximately `6m`, stage `1179`), AI [52933280834](https://github.com/imbajin/nocode/actions/runs/52933280834) (SVN only). Serial Server -> Toolchain -> Computer wall time: approximately `46m`.
-- **2026-12-30 rehearsal:** Server `17m21s` (upload to done), Toolchain `17m52s` (preflight `9m09s`), Computer `5m40s`, Doc [52814029242](https://github.com/hugegraph/hugegraph-doc/actions/runs/52814029242) attempt 1 `34m59s` and macOS retry `14m59s`.
+- **2026-12-30 rehearsal:** Server `17m21s` (upload to done), Toolchain `17m52s` (preflight `9m09s`), Computer `5m40s`, Doc [52814029242](https://github.com/hugegraph/hugegraph-doc/actions/runs/52814029242) attempt 1 `34m59s` and macOS queue ending in cancellation after about 15 minutes.
 - **Other 2026-12-31 evidence:** Doc RC [52939663748](https://github.com/hugegraph/hugegraph-doc/actions/runs/52939663748) ended `failure` (all three platforms failed on four empty AI archive directories). Prevalidation [52940408292](https://github.com/hugegraph/hugegraph-doc/actions/runs/52940408292) took `14m52s` (Server `04:22`, Toolchain `07:54`, `65` tests `18.628s`, `PASS: 5 SDK coordinates resolved from selected staging`, then failed `Expected one loader distribution`). No-publish Toolchain CI [52940930535](https://github.com/imbajin/nocode/actions/runs/52940930535) took approximately `11m`, including a `9m12s` preflight. PR #608 Linux prevalidation [52943465937](https://github.com/hugegraph/hugegraph-doc/actions/runs/52943465937) passed, including source and binary runtime checks, with four manual review warnings. It checked six SDK coordinates and did not verify RC downloads or signatures.
-- **Estimate (unverified):** Skipping Toolchain preflight (`run_preflight=false`) targets saving `9m-10m` on the critical path (`~45m` -> `~35m-36m` serial). Tradeoff: opening Nexus staging before compilation can leave an empty or partial open repo on failure.
+- The preflight warms the local Maven repository for deploy. Its full duration is an upper bound on potential savings, and the signed fast path still needs measurement. Tradeoff: opening Nexus staging before compilation can leave an empty or partial open repo on failure.
 
-## 5. Demonstrated Issues and Validation Suggestions
+## 4. Demonstrated Issues and Validation Suggestions
 
 Validation checks and manual review remain independent: automated checks (`VALIDSIG`, `SHA512`, build, SDK origin, archive structure) never replace manual review of licensing/notice/image findings (`WARN`), and manual review never substitutes for missing automated coverage. A cancelled or unallocated platform runner (such as `macos-latest` in [52814029242](https://github.com/hugegraph/hugegraph-doc/actions/runs/52814029242)) means **missing coverage**, not pass.
 
@@ -65,7 +53,7 @@ Validation checks and manual review remain independent: automated checks (`VALID
   - Re-run only missing/unallocated platform jobs (e.g., macOS ARM64) instead of re-running passing Linux jobs.
   - Run AI and Computer repository tests separately, because Doc validation covers runtime only for Server and Toolchain.
 
-## 6. Reproducible `gh` Handoff Templates (No Secrets)
+## 5. Reproducible `gh` Handoff Templates (No Secrets)
 
 Doc workflow docs link `apache/hugegraph-doc`, while historical dispatches used `hugegraph/hugegraph-doc`. Confirm `<DOC_REPO>` before running. Never expose credentials in commands or logs. A branch can move between the SHA check and dispatch, so compare the resulting run's `head_sha` with the intended SHA before relying on its result.
 
@@ -77,7 +65,7 @@ svn ls -v --non-interactive --no-auth-cache "https://dist.apache.org/repos/dist/
 
 # Dispatch Doc validation (pin exact full Doc SHA and concrete Server stage ID)
 actual_sha=$(gh api "repos/<DOC_REPO>/commits/<DOC_REF>" --jq .sha)
-test "$actual_sha" = "<DOC_SHA>"
+test "$actual_sha" = "<DOC_SHA>" || exit 1
 gh api -X POST "repos/<DOC_REPO>/actions/workflows/validate-release.yml/dispatches" \
   -f "ref=<DOC_REF>" -F return_run_details=true \
   -f 'inputs[mode]=rc' -f "inputs[release_version]=<VERSION>" -f "inputs[release_year]=<YEAR>" \
