@@ -30,12 +30,15 @@ those components. Source prevalidation is also distinct from signed RC validatio
 ## Vermeer candidates
 
 Run `release-vermeer.yml` with the reviewed Computer archive's lowercase SHA-512.
-Use a Computer candidate containing the updated Vermeer release script. Both native
-runners check the signed source, build, validate the archive and start a local
-Master. Review the two unsigned artifacts before enabling `deploy_svn` on master.
-The publishing run builds both again, signs on a separate runner and adds the six
-files to SVN dev together. Rerun **all jobs** after failure. Existing files stop
-the upload. Maven is untouched. Use Doc mode `rc` with `ai+vermeer` if AI is included.
+Use a Computer candidate containing the updated Vermeer release script. PR checks
+use a pinned unsigned Computer fixture. Manual runs verify the signed SVN source.
+Each native runner builds the archive and checks Master, Worker registration and
+the embedded UI on loopback. Dry runs report SHA-512 hashes in the run summary
+without retaining archives. When `deploy_svn` is enabled on master, both builds
+run without the Go cache. A separate runner verifies both hashes before signing
+and adds six files to SVN dev together. Rerun **all jobs** after failure.
+Existing files stop the upload. Maven is untouched. Use Doc mode `rc` with
+`ai+vermeer` if AI is included.
 
 ## Select the operation
 

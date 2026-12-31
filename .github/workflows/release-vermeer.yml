@@ -29,6 +29,9 @@ env:
 
 jobs:
   build:
+    outputs:
+      amd64: ${{ steps.digest.outputs.amd64 }}
+      arm64: ${{ steps.digest.outputs.arm64 }}
     strategy:
       fail-fast: false
       matrix:
@@ -55,7 +58,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: apache/hugegraph-computer
-          ref: 232713781a16b2cc95e3d643d1a9f1f1b2b5b7c4
+          ref: a978f41659a9269020da3f91900a28decaead4bd
           path: fixture
           persist-credentials: false
       - name: Rehearse the exported tree without signing or uploading
@@ -83,11 +86,18 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.23.7'
+          cache: ${{ !inputs.deploy_svn }}
           cache-dependency-path: source/apache-hugegraph-computer-1.8.0-src/vermeer/go.sum
       - name: Build and smoke test the native archive
         env:
           GOTOOLCHAIN: local
         run: bash .github/workflows/scripts/vermeer-build.sh ${{ matrix.arch }}
+      - name: Record the digest of the tested archive
+        id: digest
+        run: |
+          sum=$(sha512sum packages/apache-hugegraph-vermeer-linux-${{ matrix.arch }}-1.8.0.tar.gz)
+          echo "$sum" >> "$GITHUB_STEP_SUMMARY"
+          echo "${{ matrix.arch }}=${sum%% *}" >> "$GITHUB_OUTPUT"
       - if: github.event_name == 'workflow_dispatch' && inputs.deploy_svn && github.ref == 'refs/heads/master'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -109,8 +119,26 @@ jobs:
         with:
           pattern: vermeer-*-${{ github.run_attempt }}
           path: incoming
+      - name: Match both artifacts against the native runners before importing keys
+        shell: bash
+        env:
+          AMD64: ${{ needs.build.outputs.amd64 }}
+          ARM64: ${{ needs.build.outputs.arm64 }}
+        run: |
+          mkdir packages
+          cd packages
+          for arch in amd64 arm64; do
+            file="apache-hugegraph-vermeer-linux-$arch-1.8.0.tar.gz"
+            cp "../incoming/vermeer-$arch-$GITHUB_RUN_ATTEMPT/$file" .
+            key=${arch^^}
+            [[ ${!key} =~ ^[0-9a-f]{128}$ ]]
+            echo "${!key}  $file" > "$file.sha512"
+            sha512sum -c "$file.sha512"
+          done
       - name: Install SVN client
-        run: sudo apt-get update && sudo apt-get install --yes subversion
+        run: |
+          sudo apt-get update && sudo apt-get install --yes subversion
+          svnmucc --help | grep -F -- '--password-from-stdin'
       - name: Sign both archives on a clean runner
         shell: bash
         env:
@@ -121,13 +149,8 @@ jobs:
           trap 'rm -rf "$GNUPGHOME"' EXIT
           printf '%s\n' "$SIGNING_KEY" | gpg --batch --import
           unset SIGNING_KEY
-          mkdir packages
           cd packages
-          for arch in amd64 arm64; do
-            file="apache-hugegraph-vermeer-linux-$arch-1.8.0.tar.gz"
-            cp "../incoming/vermeer-$arch-$GITHUB_RUN_ATTEMPT/$file" .
-            test -s "$file"
-            sha512sum "$file" | tee "$file.sha512" >> "$GITHUB_STEP_SUMMARY"
+          for file in *.tar.gz; do
             gpg --batch -u "$SIGNER" --armor --detach-sign "$file"
             gpg --batch --verify "$file.asc" "$file"
           done
