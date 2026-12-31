@@ -107,21 +107,8 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
-  verify-digests:
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Confirm both native runner outputs reached the same run
-        env:
-          AMD64: ${{ needs.build.outputs.amd64 }}
-          ARM64: ${{ needs.build.outputs.arm64 }}
-        run: |
-          [[ $AMD64 =~ ^[0-9a-f]{128}$ && $ARM64 =~ ^[0-9a-f]{128}$ && $AMD64 != "$ARM64" ]]
-          echo "Received distinct SHA-512 digests for amd64 and arm64"
-
   publish:
-    needs: [build, verify-digests]
+    needs: build
     if: github.event_name == 'workflow_dispatch' && inputs.deploy_svn && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -138,21 +125,14 @@ jobs:
         env:
           AMD64: ${{ needs.build.outputs.amd64 }}
           ARM64: ${{ needs.build.outputs.arm64 }}
-        run: |
-          mkdir packages
-          cd packages
-          for arch in amd64 arm64; do
-            file="apache-hugegraph-vermeer-linux-$arch-1.8.0.tar.gz"
-            cp "../incoming/vermeer-$arch-$GITHUB_RUN_ATTEMPT/$file" .
-            key=${arch^^}
-            [[ ${!key} =~ ^[0-9a-f]{128}$ ]]
-            echo "${!key}  $file" > "$file.sha512"
-            sha512sum -c "$file.sha512"
-          done
+        run: bash .github/workflows/scripts/vermeer-verify.sh
       - name: Install SVN client
         run: |
-          sudo apt-get update && sudo apt-get install --yes subversion
-          svnmucc --help | grep -F -- '--password-from-stdin'
+          if ! svn --version --quiet || ! svnmucc --help | grep -F -- '--password-from-stdin'; then
+            sudo apt-get update
+            sudo apt-get install --yes --no-install-recommends subversion
+            svnmucc --help | grep -F -- '--password-from-stdin'
+          fi
       - name: Sign both archives on a clean runner
         shell: bash
         env:
