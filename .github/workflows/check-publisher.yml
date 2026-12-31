@@ -39,7 +39,7 @@ jobs:
         run: |
           "$(go env GOPATH)/bin/actionlint" .github/workflows/release*.yml .github/workflows/check-publisher.yml
           bash -n .github/workflows/scripts/release-svn.sh
-          shellcheck .github/workflows/scripts/release-svn.sh
+          shellcheck .github/workflows/scripts/{release-svn,vermeer-*}.sh
           python3 -m py_compile .github/workflows/scripts/*.py
       - name: Test local Maven deployment and SVN migration
         run: python3 -m unittest discover -s tests -v

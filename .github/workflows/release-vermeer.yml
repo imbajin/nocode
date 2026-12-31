@@ -1,0 +1,175 @@
+name: Release Vermeer(HG)
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/release-vermeer.yml'
+      - '.github/workflows/scripts/vermeer-build.sh'
+      - '.github/workflows/scripts/vermeer-svn.sh'
+  workflow_dispatch:
+    inputs:
+      computer_sha512:
+        description: Reviewed SHA512 of the signed Computer 1.8.0 source archive in SVN dev
+        required: true
+        type: string
+      deploy_svn:
+        description: Sign both validated archives and add them to SVN dev (master only)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-vermeer-1.8.0-${{ github.event.pull_request.number || github.event_name }}
+  cancel-in-progress: false
+
+env:
+  COMPUTER_SHA512: ${{ inputs.computer_sha512 }}
+  SIGNER: 7F765B8EE09BAC82EE821311BA7E78F8A81A885E
+
+jobs:
+  build:
+    outputs:
+      amd64: ${{ steps.digest.outputs.amd64 }}
+      arm64: ${{ steps.digest.outputs.arm64 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: apache/hugegraph-doc
+          ref: 61f9946e4b246c33343b200c1b68a778f0e24e8f
+          path: doc
+          sparse-checkout: dist
+          persist-credentials: false
+      - name: Check out the Computer packaging fixture for unsigned PR checks
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: apache/hugegraph-computer
+          ref: 22a62619a77cb27fc0b2152dfcf3732a78508f06
+          path: fixture
+          persist-credentials: false
+      - name: Rehearse the exported tree without signing or uploading
+        if: github.event_name == 'pull_request'
+        run: |
+          mkdir -p source/apache-hugegraph-computer-1.8.0-src
+          git -C fixture archive HEAD | tar -x -C source/apache-hugegraph-computer-1.8.0-src
+      - name: Verify signed Computer source before executing it
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          [[ $COMPUTER_SHA512 =~ ^[0-9a-f]{128}$ ]]
+          src=apache-hugegraph-computer-1.8.0-src.tar.gz
+          for suffix in '' .asc .sha512; do
+            curl -fsS --retry 3 -O "https://dist.apache.org/repos/dist/dev/hugegraph/1.8.0/$src$suffix"
+          done
+          echo "$COMPUTER_SHA512  $src" | sha512sum -c -
+          python3 doc/dist/release-smoke.py checksum "$src"
+          curl -fsS --retry 3 https://downloads.apache.org/hugegraph/KEYS | gpg --batch --import
+          gpg --batch --status-fd 1 --verify "$src.asc" "$src" > signature.status
+          grep -Eq "^\[GNUPG:\] VALIDSIG $SIGNER " signature.status
+          if grep -Eq '^\[GNUPG:\] (REVKEYSIG|EXPKEYSIG|EXPSIG) ' signature.status; then exit 1; fi
+          python3 doc/dist/release-smoke.py extract "$src" source
+          echo "$COMPUTER_SHA512  $src" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.23.7'
+          cache: ${{ !inputs.deploy_svn }}
+          cache-dependency-path: source/apache-hugegraph-computer-1.8.0-src/vermeer/go.sum
+      - name: Build and smoke test the native archive
+        env:
+          GOTOOLCHAIN: local
+        run: bash .github/workflows/scripts/vermeer-build.sh ${{ matrix.arch }}
+      - name: Record the digest of the tested archive
+        id: digest
+        run: |
+          sum=$(sha512sum packages/apache-hugegraph-vermeer-linux-${{ matrix.arch }}-1.8.0.tar.gz)
+          echo "$sum" >> "$GITHUB_STEP_SUMMARY"
+          echo "${{ matrix.arch }}=${sum%% *}" >> "$GITHUB_OUTPUT"
+      - if: github.event_name == 'workflow_dispatch' && inputs.deploy_svn && github.ref == 'refs/heads/master'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vermeer-${{ matrix.arch }}-${{ github.run_attempt }}
+          path: packages/apache-hugegraph-vermeer-linux-${{ matrix.arch }}-1.8.0.tar.gz
+          compression-level: 0
+          if-no-files-found: error
+
+  verify-digests:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Confirm both native runner outputs reached the same run
+        env:
+          AMD64: ${{ needs.build.outputs.amd64 }}
+          ARM64: ${{ needs.build.outputs.arm64 }}
+        run: |
+          [[ $AMD64 =~ ^[0-9a-f]{128}$ && $ARM64 =~ ^[0-9a-f]{128}$ && $AMD64 != "$ARM64" ]]
+          echo "Received distinct SHA-512 digests for amd64 and arm64"
+
+  publish:
+    needs: [build, verify-digests]
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy_svn && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: vermeer-*-${{ github.run_attempt }}
+          path: incoming
+      - name: Match both artifacts against the native runners before importing keys
+        shell: bash
+        env:
+          AMD64: ${{ needs.build.outputs.amd64 }}
+          ARM64: ${{ needs.build.outputs.arm64 }}
+        run: |
+          mkdir packages
+          cd packages
+          for arch in amd64 arm64; do
+            file="apache-hugegraph-vermeer-linux-$arch-1.8.0.tar.gz"
+            cp "../incoming/vermeer-$arch-$GITHUB_RUN_ATTEMPT/$file" .
+            key=${arch^^}
+            [[ ${!key} =~ ^[0-9a-f]{128}$ ]]
+            echo "${!key}  $file" > "$file.sha512"
+            sha512sum -c "$file.sha512"
+          done
+      - name: Install SVN client
+        run: |
+          sudo apt-get update && sudo apt-get install --yes subversion
+          svnmucc --help | grep -F -- '--password-from-stdin'
+      - name: Sign both archives on a clean runner
+        shell: bash
+        env:
+          SIGNING_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+        run: |
+          export GNUPGHOME
+          GNUPGHOME=$(mktemp -d)
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          printf '%s\n' "$SIGNING_KEY" | gpg --batch --import
+          unset SIGNING_KEY
+          cd packages
+          for file in *.tar.gz; do
+            gpg --batch -u "$SIGNER" --armor --detach-sign "$file"
+            gpg --batch --verify "$file.asc" "$file"
+          done
+      - name: Append six files in one SVN transaction
+        env:
+          SVN_USERNAME: ${{ secrets.RELEASE_USERNAME }}
+          SVN_PASSWORD: ${{ secrets.RELEASE_PASSWORD }}
+        run: bash .github/workflows/scripts/vermeer-svn.sh

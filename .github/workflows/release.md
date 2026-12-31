@@ -25,6 +25,20 @@ those components. Source prevalidation is also distinct from signed RC validatio
 | Toolchain | Root Maven reactor; Java 17; SDK 1.8.0 | Source and binary |
 | Computer | `computer/` Maven reactor; Version 1.8.0; Java 17 by default | Source |
 | AI | Version 1.8.0; no PyPI publication | Source |
+| Vermeer | Computer 1.8.0 source from SVN dev, Go 1.23.7 | Linux amd64 and arm64 binaries |
+
+## Vermeer candidates
+
+Run `release-vermeer.yml` with the reviewed Computer archive's lowercase SHA-512.
+Use a Computer candidate containing the updated Vermeer release script. PR checks
+use a pinned unsigned Computer fixture. Manual runs verify the signed SVN source.
+Each native runner builds the archive and checks Master, Worker registration and
+the embedded UI on loopback. Dry runs report SHA-512 hashes in the run summary
+without retaining archives. When `deploy_svn` is enabled on master, both builds
+run without the Go cache. A separate runner verifies both hashes before signing
+and adds six files to SVN dev together. Rerun **all jobs** after failure.
+Existing files stop the upload. Maven is untouched. Use Doc mode `rc` with
+`ai+vermeer` if AI is included.
 
 ## Select the operation
 
