@@ -22,6 +22,7 @@ jobs:
           persist-credentials: false
       - name: Install SVN client
         run: |
+          if svn --version --quiet; then exit 0; fi
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends subversion
       - name: Capture public release state

@@ -53,6 +53,7 @@ jobs:
       - name: Install SVN client
         working-directory: ${{ github.workspace }}
         run: |
+          if svn --version --quiet && svnmucc --version >/dev/null; then exit 0; fi
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends subversion
 

@@ -92,3 +92,30 @@ class ReleaseSvnTest(unittest.TestCase):
         file.write_text("replacement")
         self.command(*command, cwd=workspace, success=False)
         self.assertEqual(int(self.revision()), revision + 1)
+
+
+class VermeerHandoffTest(unittest.TestCase):
+    def test_native_digests_before_signing(self):
+        for case in ("valid", "missing", "malformed", "duplicate", "tampered", "wrong attempt"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
+                env = dict(os.environ, GITHUB_RUN_ATTEMPT="2")
+                for arch in ("amd64", "arm64"):
+                    path = Path(folder) / "incoming" / f"vermeer-{arch}-2"
+                    path.mkdir(parents=True)
+                    data = b"same" if case == "duplicate" else arch.encode()
+                    archive = path / f"apache-hugegraph-vermeer-linux-{arch}-1.8.0.tar.gz"
+                    archive.write_bytes(data)
+                    env[arch.upper()] = hashlib.sha512(data).hexdigest()
+                if case == "missing":
+                    env["AMD64"] = ""
+                elif case == "malformed":
+                    env["ARM64"] = "x" * 128
+                elif case == "tampered":
+                    archive.write_bytes(b"replaced")
+                elif case == "wrong attempt":
+                    env["GITHUB_RUN_ATTEMPT"] = "1"
+                result = subprocess.run(["bash", SCRIPT.with_name("vermeer-verify.sh")], cwd=folder,
+                                        env=env, capture_output=True)
+                self.assertEqual(result.returncode == 0, case == "valid", result.stderr)
+                if case == "valid":
+                    self.assertEqual(len(list((Path(folder) / "packages").glob("*.sha512"))), 2)
